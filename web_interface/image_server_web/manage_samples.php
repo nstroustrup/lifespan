@@ -606,7 +606,8 @@ if ($show_region_jobs){
   //load by hand annotation counts, calculated by the "Determine by hand annotation completion" job.
   //The columns are added by "ns_image_server update_sql", so check they exist first.
   $by_hand_annotations_for_region = array();
-  $sql->get_row("SHOW COLUMNS FROM sample_region_image_info LIKE 'by_hand_annotation_count'",$col_res);
+  $query = "SHOW COLUMNS FROM sample_region_image_info LIKE 'by_hand_annotation_count'";
+  $sql->get_row($query,$col_res);
   if (sizeof($col_res) > 0){
     $query = "SELECT r.id, r.by_hand_annotation_count, r.by_hand_annotation_calculation_time FROM sample_region_image_info as r, capture_samples as s WHERE r.sample_id = s.id AND s.experiment_id = " . $experiment_id;
     $sql->get_row($query,$annotation_res);

@@ -602,6 +602,17 @@ if ($show_region_jobs){
     }
   }
   //  var_dump($storyboard_exists_for_region);
+
+  //load by hand annotation counts, calculated by the "Determine by hand annotation completion" job.
+  //The columns are added by "ns_image_server update_sql", so check they exist first.
+  $by_hand_annotations_for_region = array();
+  $sql->get_row("SHOW COLUMNS FROM sample_region_image_info LIKE 'by_hand_annotation_count'",$col_res);
+  if (sizeof($col_res) > 0){
+    $query = "SELECT r.id, r.by_hand_annotation_count, r.by_hand_annotation_calculation_time FROM sample_region_image_info as r, capture_samples as s WHERE r.sample_id = s.id AND s.experiment_id = " . $experiment_id;
+    $sql->get_row($query,$annotation_res);
+    foreach($annotation_res as $r)
+      $by_hand_annotations_for_region[(int)$r[0]] = array((int)$r[1],(int)$r[2]);
+  }
 }
 catch (ns_exception $e){
   die($e->text);
@@ -1072,6 +1083,14 @@ echo "</table>";
 				  echo "Yes";
 				else echo "No";
 				echo "</font><br>";
+				if (array_key_exists((int)$cur_region[0],$by_hand_annotations_for_region)){
+				  $a = $by_hand_annotations_for_region[(int)$cur_region[0]];
+				  echo "<font face=\"Arial\" size=\"-2\">By Hand Annotations:</font><font size=\"-2\">";
+				  if ($a[1] == 0)
+				    echo "Not calculated";
+				  else echo $a[0] . " (as of " . format_time($a[1]) . ")";
+				  echo "</font><br>";
+				}
 			  if (strlen($v) > 0)
 			    echo "<a href=\"view_processing_job.php?job_id=0&experiment_id=$experiment_id&region_id=".$cur_region[0]."&all_new=1&delete_file_taskbar=1\"><font size=\"-1\">[Delete Images]</font></a> ";
 			}

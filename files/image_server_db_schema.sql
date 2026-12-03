@@ -800,6 +800,8 @@ CREATE TABLE `sample_region_image_info` (
   `latest_movement_rebuild_timestamp` int(10) unsigned NOT NULL DEFAULT '0',
   `last_timepoint_in_latest_movement_rebuild` int(10) unsigned NOT NULL DEFAULT '0',
   `latest_by_hand_annotation_timestamp` int(10) unsigned NOT NULL DEFAULT '0',
+  `by_hand_annotation_count` int(10) unsigned NOT NULL DEFAULT '0',
+  `by_hand_annotation_calculation_time` int(10) unsigned NOT NULL DEFAULT '0',
   `number_of_timepoints_in_latest_movement_rebuild` int(10) unsigned NOT NULL DEFAULT '0',
   `position_in_sample_x` double NOT NULL DEFAULT '0',
   `position_in_sample_y` double NOT NULL DEFAULT '0',

@@ -973,6 +973,16 @@ bool ns_image_server::upgrade_tables(ns_sql_connection * sql, const bool just_te
 			sql->send_query();
 			changes_made = true;
 		}
+		if (!ns_sql_column_exists("sample_region_image_info", "by_hand_annotation_count", sql)) {
+			if (just_test_if_needed)
+				return true;
+			cout << "Adding by hand annotation count columns to sample_region_image_info\n";
+			*sql << "ALTER TABLE `sample_region_image_info` "
+				"ADD COLUMN `by_hand_annotation_count` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `latest_by_hand_annotation_timestamp`,"
+				"ADD COLUMN `by_hand_annotation_calculation_time` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `by_hand_annotation_count`";
+			sql->send_query();
+			changes_made = true;
+		}
 		if (!ns_sql_column_exists("sample_region_image_info", "op28_video_id", sql)) {
 			if (just_test_if_needed)
 				return true;

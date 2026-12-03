@@ -596,9 +596,9 @@ void ns_storyboard_spec_from_job(const ns_processing_job & job, std::vector<ns_e
 	}
 }
 
-//Counts the plates in an experiment that are excluded and not excluded from analysis (empty slots are not counted as plates),
-//and how many of the non-excluded plates have by-hand annotations made in the storyboard, and stores the counts in the experiments table.
-//Plates count as annotated if their hand curation file contains at least one storyboard annotation.
+//Counts the storyboard annotations on each plate in an experiment and stores them in sample_region_image_info.
+//Then adds up, for the experiment, the plates that are excluded and not excluded from analysis (empty slots are not counted as plates)
+//and how many of the non-excluded plates have at least one storyboard annotation, and stores these in the experiments table.
 void ns_calculate_experiment_by_hand_annotation_completion(const ns_64_bit experiment_id, ns_image_server & image_server, ns_sql & sql) {
 	sql << "SELECT name FROM experiments WHERE id = " << experiment_id;
 	ns_sql_result experiment;
@@ -619,6 +619,32 @@ void ns_calculate_experiment_by_hand_annotation_completion(const ns_64_bit exper
 		if (regions.size() > 0)
 			image_server.add_subtext_to_current_event(ns_to_string((100 * i) / regions.size()) + "%...", &sql);
 
+		//count this plate's storyboard annotations
+		unsigned long number_of_annotations(0);
+		ns_image_server_results_subject results_subject;
+		results_subject.region_id = ns_atoi64(regions[i][0].c_str());
+		ns_acquire_for_scope<ns_istream> in(image_server.results_storage.hand_curated_death_times(results_subject, sql).input());
+		if (!in.is_null()) {
+			try {
+				ns_death_time_annotation_set set;
+				set.read(ns_death_time_annotation_set::ns_censoring_and_movement_transitions, in()());
+				for (unsigned int j = 0; j < set.size(); j++) {
+					//ns_hand_annotation_loader treats mislabeled machine annotations in this file as storyboard annotations, so we do too.
+					if (set[j].annotation_source == ns_death_time_annotation::ns_storyboard ||
+						set[j].annotation_source == ns_death_time_annotation::ns_lifespan_machine)
+						number_of_annotations++;
+				}
+			}
+			catch (ns_ex& ex) {
+				image_server.register_server_event(ns_image_server_event("Could not read by hand annotations for region ") << regions[i][0] << ": " << ex.text(), &sql);
+			}
+		}
+		in.release();
+		sql << "UPDATE sample_region_image_info SET by_hand_annotation_count=" << number_of_annotations
+			<< ", by_hand_annotation_calculation_time=" << ns_current_time() << " WHERE id = " << regions[i][0];
+		sql.send_query();
+
+		//add the plate to the experiment totals
 		const bool excluded = regions[i][1] != "0" || regions[i][4] != "0";
 		//empty slots are censored with the reason "empty"; they hold no animals and so are not counted as plates
 		const bool empty_slot = (regions[i][2] != "0" && regions[i][3] == "empty") || (regions[i][5] != "0" && regions[i][6] == "empty");
@@ -629,32 +655,7 @@ void ns_calculate_experiment_by_hand_annotation_completion(const ns_64_bit exper
 			continue;
 		}
 		number_of_plates++;
-
-		ns_image_server_results_subject results_subject;
-		results_subject.region_id = ns_atoi64(regions[i][0].c_str());
-		ns_acquire_for_scope<ns_istream> in(image_server.results_storage.hand_curated_death_times(results_subject, sql).input());
-		if (in.is_null()) {
-			in.release();
-			continue;
-		}
-		bool has_storyboard_annotations(false);
-		try {
-			ns_death_time_annotation_set set;
-			set.read(ns_death_time_annotation_set::ns_censoring_and_movement_transitions, in()());
-			for (unsigned int j = 0; j < set.size(); j++) {
-				//ns_hand_annotation_loader treats mislabeled machine annotations in this file as storyboard annotations, so we do too.
-				if (set[j].annotation_source == ns_death_time_annotation::ns_storyboard ||
-					set[j].annotation_source == ns_death_time_annotation::ns_lifespan_machine) {
-					has_storyboard_annotations = true;
-					break;
-				}
-			}
-		}
-		catch (ns_ex& ex) {
-			image_server.register_server_event(ns_image_server_event("Could not read by hand annotations for region ") << regions[i][0] << ": " << ex.text(), &sql);
-		}
-		in.release();
-		if (has_storyboard_annotations)
+		if (number_of_annotations > 0)
 			number_of_annotated_plates++;
 	}
 

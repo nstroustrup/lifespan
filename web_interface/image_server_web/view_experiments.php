@@ -31,6 +31,8 @@ try{
 	$show_hidden_experiments = @$query_string['show_hidden_experiments'] === '1';
 	$show_disk_usage = @$query_string['show_disk_usage']==='1';
 	$show_plate_stats = @$query_string['show_plate_stats']==='1';
+	$show_annotation_completion = @$query_string['show_annotation_completion']==='1';
+	$annotation_completion_param = "&show_annotation_completion=" . ($show_annotation_completion?"1":"0");
 
 	$edit_id = @$query_string['edit_id'];
 	$id = @$_POST['id'];
@@ -194,7 +196,12 @@ $sql->send_query($query);
 
 	}
 
-	$query = "SELECT id, name, description, num_time_points, first_time_point, last_time_point, hidden, delete_captured_images_after_mask,size_unprocessed_captured_images,size_processed_captured_images,size_unprocessed_region_images,size_processed_region_images,size_metadata, size_video, size_calculation_time, priority, group_id FROM experiments ";
+	$query = "SELECT id, name, description, num_time_points, first_time_point, last_time_point, hidden, delete_captured_images_after_mask,size_unprocessed_captured_images,size_processed_captured_images,size_unprocessed_region_images,size_processed_region_images,size_metadata, size_video, size_calculation_time, priority, group_id";
+	//these columns are added by "ns_image_server update_sql"; only request them when needed so the page still works on older databases
+	if ($show_annotation_completion)
+		$query .= ", number_of_plates_not_excluded, number_of_plates_with_by_hand_annotations, by_hand_annotation_completion_calculation_time, number_of_plates_excluded";
+	else $query .= ", 0, 0, 0, 0";
+	$query .= " FROM experiments ";
 	if (!$show_hidden_experiments) $query .= "WHERE hidden = 0 ";
 	$query .="ORDER BY group_id,priority DESC, first_time_point DESC";
 	$sql->get_row($query,$experiments);
@@ -358,7 +365,15 @@ foreach($experiments as $file_sizes){
 	$file_size_totals[5] += $file_sizes[13];
 }
 $ALL_EXPERIMENTS_ID = 99999999;
-$experiments[sizeof($experiments)] = array($ALL_EXPERIMENTS_ID,"All Experiments","[Automatically Generated Data for All Experiments]",0,0,0,0,0,$file_size_totals[0],$file_size_totals[1],$file_size_totals[2],$file_size_totals[3],$file_size_totals[4],$file_size_totals[5]);
+$annotation_totals = array(0,0,0);
+foreach($experiments as $e){
+	if ((int)$e[19] == 0) continue;	//completion never calculated for this experiment
+	$annotation_totals[0] += (int)$e[17];
+	$annotation_totals[1] += (int)$e[18];
+	$annotation_totals[2] += (int)$e[20];
+}
+$experiments[sizeof($experiments)] = array($ALL_EXPERIMENTS_ID,"All Experiments","[Automatically Generated Data for All Experiments]",0,0,0,0,0,$file_size_totals[0],$file_size_totals[1],$file_size_totals[2],$file_size_totals[3],$file_size_totals[4],$file_size_totals[5],
+					   0,0,0,$annotation_totals[0],$annotation_totals[1],($annotation_totals[0]+$annotation_totals[2]>0?1:0),$annotation_totals[2]);
 
 $total_data_rate = 0;
  $current_time = ns_current_time();
@@ -449,13 +464,23 @@ Forward any questions to <?php echo $contact_name . " at <a href=\"mailto:" . $c
  echo "<a href=\"view_experiments.php?"
 	."show_hidden_experiments=". ($show_hidden_experiments?"1":"0")
 	."&show_plate_stats=" . ($show_plate_stats?"1":"0")
+	.$annotation_completion_param
 	. "&show_disk_usage=" . ($show_disk_usage?"0":"1");
 	 echo ($show_disk_usage?"\">[Hide Disk Usage]</a>":
 				"\">[Show Disk Usage]</a>");
 
  echo "<a href=\"view_experiments.php?"
 	."show_hidden_experiments=". ($show_hidden_experiments?"1":"0")
+	."&show_plate_stats=" . ($show_plate_stats?"1":"0")
 	. "&show_disk_usage=" . ($show_disk_usage?"1":"0")
+	. "&show_annotation_completion=" . ($show_annotation_completion?"0":"1");
+	 echo ($show_annotation_completion?"\">[Hide By Hand Annotation Completion]</a>":
+				"\">[Show By Hand Annotation Completion]</a>");
+
+ echo "<a href=\"view_experiments.php?"
+	."show_hidden_experiments=". ($show_hidden_experiments?"1":"0")
+	. "&show_disk_usage=" . ($show_disk_usage?"1":"0")
+	.$annotation_completion_param
 	."&show_plate_stats=" . ($show_plate_stats?"0":"1");
 	 echo ($show_plate_stats?"\">[Hide Plate Statistics]</a>":
 				"\">[Show Plate Statistics]</a>");
@@ -463,6 +488,7 @@ Forward any questions to <?php echo $contact_name . " at <a href=\"mailto:" . $c
  echo "<a href=\"view_experiments.php?"
 	."show_plate_stats=" . ($show_plate_stats?"1":"0")
 	."&show_disk_usage=" . ($show_disk_usage?"1":"0")
+	.$annotation_completion_param
 	."&show_hidden_experiments=". ($show_hidden_experiments?"0":"1");
 	 echo ($show_hidden_experiments?"\">[Hide Specified Experiments]</a>":
 				"\">[Show All Experiments]</a>");
@@ -532,6 +558,16 @@ if ($show_disk_usage){
 <?php
 
 $number_of_columns= +8;
+}
+if ($show_annotation_completion){
+?>
+<td><font size="-2"><center>Plates<br>(not excluded)</center></font></td>
+<td><font size="-2"><center>Plates<br>(excluded)</center></font></td>
+<td><font size="-2"><center>Plates with<br>By Hand Annotations</center></font></td>
+<td><font size="-2"><center>Annotation<br>Completion</center></font></td>
+<td><font size="-2"><center>Completion<br>Calculated</center></font></td>
+<?php
+$number_of_columns += 5;
 }
 if ($show_plate_stats){
 ?>
@@ -745,6 +781,31 @@ echo "</td>";
 		echo ns_display_megabytes((int)$experiment[13]);
 		echo "</center></td>";
 	}
+	if ($show_annotation_completion){
+		$annotation_calc_time = (int)$experiment[19];
+		$plates = (int)$experiment[17];
+		$annotated_plates = (int)$experiment[18];
+		$excluded_plates = (int)$experiment[20];
+		if ($annotation_calc_time == 0){
+			//never calculated: run the "Determine by hand annotation completion" job
+			for ($c = 0; $c < 5; $c++)
+				echo "<td bgcolor=\"" . $clrs[($c+1)%2] . "\"  valign='top'><center><font size=\"-1\">-</font></center></td>";
+		}
+		else{
+			echo "<td bgcolor=\"$clrs[1]\"  valign='top'><center>" . $plates . "</center></td>";
+			echo "<td bgcolor=\"$clrs[0]\"  valign='top'><center>" . $excluded_plates . "</center></td>";
+			echo "<td bgcolor=\"$clrs[1]\"  valign='top'><center>" . $annotated_plates . "</center></td>";
+			echo "<td bgcolor=\"$clrs[0]\"  valign='top'><center><b>";
+			if ($plates > 0)
+				echo round(100*$annotated_plates/$plates,1) . "%";
+			else echo "-";
+			echo "</b></center></td>";
+			echo "<td bgcolor=\"$clrs[1]\"  valign='top' nowrap><center><font size=\"-1\">";
+			if ($experiment_id !== $ALL_EXPERIMENTS_ID)
+				echo format_time($annotation_calc_time);
+			echo "</font></center></td>";
+		}
+	}
 	if($show_plate_stats){
 
 		$ps =& $plate_statistics[$experiment_id];
@@ -894,6 +955,7 @@ for ($ss = 0; $ss < sizeof($experiment_strains[$experiment_id]); $ss++){
 		echo "<a href=\"view_experiments.php?"
 	."show_hidden_experiments=". ($show_hidden_experiments?"1":"0")
 	."&show_plate_stats=" . ($show_plate_stats?"1":"0")
+	.$annotation_completion_param
 	."&show_disk_usage=" . ($show_disk_usage?"1":"0");
 		echo "&edit_id=".$experiment_id."#" . $experiment[1] . "\">[Edit]</a><br>";
 

@@ -953,6 +953,26 @@ bool ns_image_server::upgrade_tables(ns_sql_connection * sql, const bool just_te
 
 			changes_made = true;
 		}
+		if (!ns_sql_column_exists("experiments", "number_of_plates_with_by_hand_annotations", sql)) {
+			if (just_test_if_needed)
+				return true;
+			cout << "Adding by hand annotation completion columns to experiments\n";
+			*sql << "ALTER TABLE `experiments` "
+				"ADD COLUMN `number_of_plates_not_excluded` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `size_calculation_time`,"
+				"ADD COLUMN `number_of_plates_with_by_hand_annotations` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `number_of_plates_not_excluded`,"
+				"ADD COLUMN `by_hand_annotation_completion_calculation_time` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `number_of_plates_with_by_hand_annotations`";
+			sql->send_query();
+			changes_made = true;
+		}
+		if (!ns_sql_column_exists("experiments", "number_of_plates_excluded", sql)) {
+			if (just_test_if_needed)
+				return true;
+			cout << "Adding excluded plate count column to experiments\n";
+			*sql << "ALTER TABLE `experiments` "
+				"ADD COLUMN `number_of_plates_excluded` INT UNSIGNED NOT NULL DEFAULT '0' AFTER `number_of_plates_not_excluded`";
+			sql->send_query();
+			changes_made = true;
+		}
 		if (!ns_sql_column_exists("sample_region_image_info", "op28_video_id", sql)) {
 			if (just_test_if_needed)
 				return true;

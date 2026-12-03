@@ -595,6 +595,77 @@ void ns_storyboard_spec_from_job(const ns_processing_job & job, std::vector<ns_e
 		specs.push_back(spec);
 	}
 }
+
+//Counts the plates in an experiment that are excluded and not excluded from analysis (empty slots are not counted as plates),
+//and how many of the non-excluded plates have by-hand annotations made in the storyboard, and stores the counts in the experiments table.
+//Plates count as annotated if their hand curation file contains at least one storyboard annotation.
+void ns_calculate_experiment_by_hand_annotation_completion(const ns_64_bit experiment_id, ns_image_server & image_server, ns_sql & sql) {
+	sql << "SELECT name FROM experiments WHERE id = " << experiment_id;
+	ns_sql_result experiment;
+	sql.get_rows(experiment);
+	if (experiment.size() == 0)
+		throw ns_ex("ns_calculate_experiment_by_hand_annotation_completion()::Could not find experiment ") << experiment_id << " in the database";
+	image_server.register_server_event(ns_image_server_event("Calculating by hand annotation completion for experiment ") << experiment[0][0] << "(" << experiment_id << ")", &sql);
+
+	sql << "SELECT r.id, r.excluded_from_analysis, r.censored, r.reason_censored, "
+		"s.excluded_from_analysis, s.censored, s.reason_censored "
+		"FROM sample_region_image_info as r, capture_samples as s "
+		"WHERE r.sample_id = s.id AND s.experiment_id = " << experiment_id << " ORDER BY s.name, r.name";
+	ns_sql_result regions;
+	sql.get_rows(regions);
+
+	unsigned long number_of_plates(0), number_of_annotated_plates(0), number_of_excluded_plates(0);
+	for (unsigned int i = 0; i < regions.size(); i++) {
+		if (regions.size() > 0)
+			image_server.add_subtext_to_current_event(ns_to_string((100 * i) / regions.size()) + "%...", &sql);
+
+		const bool excluded = regions[i][1] != "0" || regions[i][4] != "0";
+		//empty slots are censored with the reason "empty"; they hold no animals and so are not counted as plates
+		const bool empty_slot = (regions[i][2] != "0" && regions[i][3] == "empty") || (regions[i][5] != "0" && regions[i][6] == "empty");
+		if (empty_slot)
+			continue;
+		if (excluded) {
+			number_of_excluded_plates++;
+			continue;
+		}
+		number_of_plates++;
+
+		ns_image_server_results_subject results_subject;
+		results_subject.region_id = ns_atoi64(regions[i][0].c_str());
+		ns_acquire_for_scope<ns_istream> in(image_server.results_storage.hand_curated_death_times(results_subject, sql).input());
+		if (in.is_null()) {
+			in.release();
+			continue;
+		}
+		bool has_storyboard_annotations(false);
+		try {
+			ns_death_time_annotation_set set;
+			set.read(ns_death_time_annotation_set::ns_censoring_and_movement_transitions, in()());
+			for (unsigned int j = 0; j < set.size(); j++) {
+				//ns_hand_annotation_loader treats mislabeled machine annotations in this file as storyboard annotations, so we do too.
+				if (set[j].annotation_source == ns_death_time_annotation::ns_storyboard ||
+					set[j].annotation_source == ns_death_time_annotation::ns_lifespan_machine) {
+					has_storyboard_annotations = true;
+					break;
+				}
+			}
+		}
+		catch (ns_ex& ex) {
+			image_server.register_server_event(ns_image_server_event("Could not read by hand annotations for region ") << regions[i][0] << ": " << ex.text(), &sql);
+		}
+		in.release();
+		if (has_storyboard_annotations)
+			number_of_annotated_plates++;
+	}
+
+	sql << "UPDATE experiments SET "
+		"number_of_plates_not_excluded=" << number_of_plates << ","
+		"number_of_plates_excluded=" << number_of_excluded_plates << ","
+		"number_of_plates_with_by_hand_annotations=" << number_of_annotated_plates << ","
+		"by_hand_annotation_completion_calculation_time=" << ns_current_time() <<
+		" WHERE id = " << experiment_id;
+	sql.send_query();
+}
 #endif
 
 void ns_processing_job_maintenance_processor::flag_job_as_being_processed(ns_sql & sql){
@@ -814,6 +885,12 @@ ns_64_bit ns_processing_job_maintenance_processor::run_job(ns_sql & sql) {
 			if (job.experiment_id == 0 || job.sample_id != 0)
 				throw ns_ex("ns_processing_job_scheduler::run_job_from_push_queue()::Disk Usage stats can only be calculated on entire experiments");
 			image_server->calculate_experiment_disk_usage(job.experiment_id, sql);
+			break;
+		}
+		case ns_maintenance_determine_by_hand_annotation_completion: {
+			if (job.experiment_id == 0 || job.sample_id != 0)
+				throw ns_ex("ns_processing_job_scheduler::run_job_from_push_queue()::By hand annotation completion can only be calculated on entire experiments");
+			ns_calculate_experiment_by_hand_annotation_completion(job.experiment_id, *image_server, sql);
 			break;
 		}
 		case ns_maintenance_compress_stored_images: {

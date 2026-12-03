@@ -89,7 +89,8 @@ $ns_maintenance_tasks = array('ns_maintenance_no_task'=>0,
 			      'ns_maintenance_recalc_image_stats'=>21,
 			      'ns_maintenance_recalc_worm_morphology_statistics'=>22,
 			      'ns_maintenance_delete_movement_data'=>23,
-			      'ns_maintenance_rebuild_movement_from_stored_solution'=>24 
+			      'ns_maintenance_rebuild_movement_from_stored_solution'=>24,
+			      'ns_maintenance_determine_by_hand_annotation_completion'=>25
 );
 
 $ns_denoising_option_labels = array(
@@ -134,6 +135,8 @@ function ns_maintenance_task_order($is_region,$is_sample,$is_experiment){
   if ($is_sample || $is_experiment){
        array_push($r,$ns_maintenance_tasks['ns_maintenance_generate_animal_storyboard']);
        array_push($r,$ns_maintenance_tasks['ns_maintenance_determine_disk_usage']);
+       if ($is_experiment)	//only calculated for whole experiments
+	 array_push($r,$ns_maintenance_tasks['ns_maintenance_determine_by_hand_annotation_completion']);
        array_push($r,$ns_maintenance_tasks['ns_maintenance_compress_stored_images']);
        if (!$is_experiment)
        array_push($r,$ns_maintenance_tasks['ns_maintenance_check_for_file_errors']);
@@ -166,9 +169,10 @@ $ns_maintenance_task_labels = array(0=>'No Task',
 				    21=>'Re-Calculate Image Statistics',
 				    22=>'Compile Worm Morphology Statistics',
 				    23=>'Delete Worm Movement Analysis',
-				    24=>'Rebuild Movement Analysis from Cached Solution'
+				    24=>'Rebuild Movement Analysis from Cached Solution',
+				    25=>'Determine by hand annotation completion'
 			      );
-$NS_LAST_MAINTENANCE_TASK = 24;
+$NS_LAST_MAINTENANCE_TASK = 25;
 
 $ns_maintenance_flags = array('ns_none'=>0,
 			     'ns_only_delete_processed_capture_images'=>1,

@@ -68,6 +68,8 @@ std::string ns_maintenance_task_to_string(const ns_maintenance_task & task){
 			return "Delete movement analysis";
 		case ns_maintenance_rebuild_movement_data_from_stored_solution:
 			return "Rebuild Movement Analysis from Stored Solution";
+		case ns_maintenance_determine_by_hand_annotation_completion:
+			return "Determine by hand annotation completion";
 		case ns_maintenance_last_task: throw ns_ex("ns_maintenance_task_to_string::last_task does not have a std::string representation");
 		default:
 			throw ns_ex("ns_maintenance_task_to_string::Unknown Maintenance task");

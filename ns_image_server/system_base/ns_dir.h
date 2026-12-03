@@ -59,7 +59,7 @@ class ns_dir{
 
 	//format path specifies whether the path should be checked for invalid characters.
 	//can be turned off for efficiency's sake
-	static void create_directory(const std::string &,const bool format_path = true);
+	static void create_directory(const std::string &,const bool format_path = true, const ns_output_file_permissions & permissions = ns_group_readwrite);
 	static void create_directory_recursive(const std::string &);
 	static std::string extract_filename(const std::string &);
 	static std::string extract_path(const std::string &);
@@ -77,7 +77,7 @@ class ns_dir{
 	static const bool file_is_writeable(const std::string & f);
 	static const bool rename_to_unique_filename(std::string & f);
 	static void set_permissions(const std::string & path, ns_output_file_permissions permisions);
-	static bool try_to_set_permissions(const std::string & path, ns_output_file_permissions permisions);
+	static bool try_to_set_permissions(const std::string & path, ns_output_file_permissions permisions,bool output_error=true);
 	static std::string format_path(const std::string & str);
 
 	static void convert_to_unix_slashes(std::string & str);

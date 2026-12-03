@@ -137,7 +137,7 @@ void ns_worm_learner::submit_mask_file_to_cluster(const ns_bulk_experiment_mask_
 	c.option_2 = "Override and add new mask regions";
 	ns_run_in_main_thread<ns_choice_dialog> b(&c);
 	if (c.result != 2) {
-		image_server.register_server_event(ns_image_server_event("Mask submitted."), &sql);
+		image_server.register_server_event(ns_image_server_event("Mask was not submitted."), &sql);
 		return;
 	}
 	//try again if requested

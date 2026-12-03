@@ -67,13 +67,14 @@ template<class ns_component>
 class ns_image_storage_reciever_to_disk : public ns_image_storage_reciever<ns_component> {
 public:
  ns_image_storage_reciever_to_disk(const unsigned long max_block_height, const std::string & filename, const ns_image_type & image_type, const float compression_ratio,const bool volatile_file_ = false, const ns_dir::ns_output_file_permissions perm = ns_dir::ns_no_special_permissions) :
-		ns_image_storage_reciever<ns_component>(max_block_height), volatile_file(volatile_file_), total(0),
+		ns_image_storage_reciever<ns_component>(max_block_height), volatile_file(volatile_file_), total(0), permissions_request(perm),filename(filename),
 		file_sink(filename, ns_choose_image_source<ns_image_output_file<ns_component> >(image_type,jpeg_out, tiff_out, jp2k_out), max_block_height, compression_ratio), tiff_out(ns_get_tiff_compression_type(image_type))
 	{
 		ns_probe_for_illegal_character(filename);
 
-		if(perm != ns_dir::ns_no_special_permissions)
-			ns_dir::try_to_set_permissions(filename, perm);
+		//file doesn't exist yet.  can't run this here.
+		//if (perm != ns_dir::ns_no_special_permissions)
+		//	ns_dir::try_to_set_permissions(filename, perm);
 	}
 
 	ns_image_stream_static_buffer<ns_component> * provide_buffer(const ns_image_stream_buffer_properties & buffer_properties)
@@ -88,6 +89,8 @@ public:
 
 	void finish_recieving_image() {
 		file_sink.finish_recieving_image();
+		if (permissions_request != ns_dir::ns_no_special_permissions)
+			ns_dir::try_to_set_permissions(filename, permissions_request);
 		//deconstruction handled by output file destructors.
 	}
 
@@ -95,14 +98,18 @@ public:
 
 	}
 protected:
-	bool init(const ns_image_properties & properties) { return file_sink.init(properties); }
+	bool init(const ns_image_properties & properties) { 
+		bool ret = file_sink.init(properties); 
+		return ret;
+	}
 private:
 	ns_jpeg_image_output_file<ns_component> jpeg_out;
 	ns_tiff_image_output_file<ns_component> tiff_out;
 	ns_ojp2k_image_output_file<ns_component> jp2k_out;
 
 	ns_image_stream_file_sink<ns_component> file_sink;
-
+	const ns_dir::ns_output_file_permissions permissions_request; //we can't set permissions immediately in the constructor because the file hasn't been created yet.  so we store the permissions here and handle it during file closing.
+	const std::string filename;
 	unsigned long long total;
 	bool volatile_file;
 

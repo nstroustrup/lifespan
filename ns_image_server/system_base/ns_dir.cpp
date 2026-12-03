@@ -452,7 +452,7 @@ unsigned long ns_dir::get_free_disk_space(const string & path){
 }
 
 
-void ns_dir::create_directory(const string & path,const bool _format_path){
+void ns_dir::create_directory(const string & path,const bool _format_path, const ns_dir::ns_output_file_permissions & permissions){
 #ifdef _WIN32 
 	wchar_t * t;
 	if (_format_path)
@@ -475,6 +475,11 @@ void ns_dir::create_directory(const string & path,const bool _format_path){
 		}
 	}
 	delete[] t;
+	if (permissions != ns_dir::ns_no_special_permissions) {
+		if (_format_path)
+			set_permissions(format_path(path), permissions);
+		else set_permissions(path, permissions);
+	}
 	return;
 #else 
 	//	cerr << "Making directory " << path.c_str() << "\n";
@@ -672,12 +677,13 @@ const bool ns_dir::delete_folder_recursive(const string & d){
 
 void ns_dir::set_permissions(const std::string& path, ns_output_file_permissions permision_setting) {
 #ifdef _WIN32
+
 	switch (permision_setting){
 		case ns_output_file_permissions::ns_group_read:
 		ns_fs::permissions(path.c_str(), ns_fs::perms::owner_all | ns_fs::perms::group_read | ns_fs::perms::others_read);
 		break;
 		case ns_output_file_permissions::ns_group_readwrite:
-		ns_fs::permissions(path.c_str(), ns_fs::perms::owner_all | ns_fs::perms::group_all | ns_fs::perms::others_read);
+		ns_fs::permissions(path.c_str(), ns_fs::perms::owner_all | ns_fs::perms::group_read | ns_fs::perms::group_write | ns_fs::perms::others_read);
 		break;
 
 		case ns_output_file_permissions::ns_no_special_permissions:
@@ -701,9 +707,27 @@ void ns_dir::set_permissions(const std::string& path, ns_output_file_permissions
 #endif
 }
 
-bool ns_dir::try_to_set_permissions(const std::string & path, ns_output_file_permissions permision_setting) {
+bool ns_dir::try_to_set_permissions(const std::string & path, ns_output_file_permissions permision_setting, bool output_error) {
 	try { 
 		set_permissions(path, permision_setting);
+	}
+#ifdef _WIN32
+	catch (std::filesystem::filesystem_error & ex) {
+		if (output_error)
+		std::cerr << "Permissions error:\n"
+			"what():  " << ex.what() << '\n'
+			<< "path1(): " << ex.path1() << '\n'
+			<< "path2(): " << ex.path2() << '\n'
+			<< "code().value():    " << ex.code().value() << '\n'
+			<< "code().message():  " << ex.code().message() << '\n'
+			<< "code().category(): " << ex.code().category().name() << '\n';
+		return false;
+	}
+#endif
+	catch (ns_ex & ex) {
+		if (output_error)
+		std::cerr << "Permissions error: " << path << ": " << ex.text() << "\n";
+		return false;
 	}
 	catch (...) {
 		return false;

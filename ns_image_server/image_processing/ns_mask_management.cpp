@@ -566,9 +566,12 @@ bool ns_bulk_experiment_mask_manager::submit_plate_region_masks_to_cluster(bool 
 			ns_image_server_image image;
 			image.load_from_db(image_id, &sql);
 			bool had_to_use_local_storage;
+			image_server.image_storage.set_file_permissions_readable_by_other(ns_dir::ns_group_readwrite);
 			ns_image_storage_reciever_handle<ns_8_bit> image_storage = image_server.image_storage.request_storage(image, ns_tiff, 1.0,512, &sql, had_to_use_local_storage, false, ns_image_storage_handler::ns_forbid_volatile);
 			
 			//ns_image_standard decoded_image;
+			if (scratch_filenames.size() <= i)
+				throw ns_ex("Problem with scratch filenames when retrieving region masks from local cache");
 			ns_image_storage_source_handle<ns_8_bit> in(image_server.image_storage.request_from_local_cache(scratch_filenames[i]));
 			in.input_stream().pump(image_storage.output_stream(), 512);
 			//decoded_image.pump(sender,512);

@@ -721,6 +721,9 @@ public:
 	void generate_experiment_movement_image_quantification_analysis_data(const ns_browser_command_subject_set& data, ns_movement_quantification_type  detail_level, const ns_optimization_subject & subject);
 
 	void generate_training_set_from_by_hand_annotation(const ns_browser_command_subject_set& subject);
+	//copies each region's path_data images into the time_path_image_worm_detection_training directory
+	//and writes a per-region csv labeling each one as worm / non_worm / other based on by-hand annotations
+	void generate_time_path_training_set_from_by_hand_annotation(const ns_browser_command_subject_set& subject);
 	void generate_detailed_animal_data_file();
 
 

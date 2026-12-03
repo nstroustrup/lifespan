@@ -1389,6 +1389,7 @@ class ns_worm_terminal_main_menu_organizer : public ns_menu_organizer{
 	}
 
 	static void generate_training_set_from_by_hand_annotations(const ns_browser_command_subject_set& subject, const std::string & value){worm_learner.generate_training_set_from_by_hand_annotation(subject);}
+	static void generate_time_path_training_set_from_by_hand_annotations(const ns_browser_command_subject_set& subject, const std::string & value){worm_learner.generate_time_path_training_set_from_by_hand_annotation(subject);}
 	
 	
 	/*****************************
@@ -1757,6 +1758,7 @@ public:
 		add(ns_menu_item_spec(false,generate_SVM_training_data, "Calibration/Worm Detection/Process annotated images to produce SVM Training Data"));
 		add(ns_menu_item_spec(false, analyze_svm_results, "Calibration/Worm Detection/_Analyze SVM Training Results"));
 		add(ns_menu_item_spec(false, generate_training_set_from_by_hand_annotations, "Calibration/Worm Detection/_Generate Training Set from By Hand Movement Annotations"));
+		add(ns_menu_item_spec(false, generate_time_path_training_set_from_by_hand_annotations, "Calibration/Worm Detection/Generate Time Path Image Training Set from By Hand Movement Annotations"));
 
 		add(ns_menu_item_spec(false, generate_subregion_mask_composite, "Calibration/_Define Subregions/Generate Subregion Mask Composite"));
 		add(ns_menu_item_spec(false, 0, "Calibration/_Define Subregions/(Draw Plate Locations on Subregion Mask using Photoshop)", 0, FL_MENU_INACTIVE));

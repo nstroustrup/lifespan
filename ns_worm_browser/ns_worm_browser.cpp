@@ -1228,6 +1228,249 @@ void ns_worm_learner::generate_training_set_from_by_hand_annotation(const ns_bro
 	}
 }
 
+struct ns_time_path_training_label {
+	ns_time_path_training_label() :label("other"), reason("no_annotations_found"), hand_annotated(false), hand_curation_evidence(false), machine_death_time(0), number_of_worms(0), location_count(0) {}
+	std::string label, reason, exclusion, flag;
+	bool hand_annotated;
+	//true if a person excluded, censored, flagged or marked multiple worms at this location.
+	//Used as evidence that the region's storyboard was reviewed by hand.
+	bool hand_curation_evidence;
+	//machine-identified time of movement cessation; 0 if the machine didn't find one
+	unsigned long machine_death_time;
+	unsigned long number_of_worms;
+	unsigned long location_count;
+};
+//label assigned to locations nobody annotated by hand, resolved once we know whether the whole region was reviewed
+static const char* ns_pending_region_review_label = "pending_region_review";
+
+static std::string ns_csv_safe(std::string s) {
+	for (unsigned int i = 0; i < s.size(); i++)
+		if (s[i] == ',' || s[i] == '\n' || s[i] == '\r')
+			s[i] = ' ';
+	return s;
+}
+
+//Classify one annotation location (one stationary path) as worm / non_worm / other.
+//Locations nobody annotated by hand get ns_pending_region_review_label; the caller resolves these
+//to "worm" or "unreviewed" depending on whether the region as a whole was reviewed by hand.
+//Anything ambiguous is "other" and should not be used for training.
+static void ns_label_time_path_training_location(const ns_death_time_annotation_compiler_location& loc, ns_time_path_training_label& l) {
+	const ns_death_time_annotation& p(loc.properties);
+	l.hand_annotated = false;
+	l.hand_curation_evidence = false;
+	l.machine_death_time = 0;
+	bool excluded_by_hand = (p.excluded == ns_death_time_annotation::ns_by_hand_excluded || p.excluded == ns_death_time_annotation::ns_both_excluded);
+	for (unsigned int k = 0; k < loc.annotations.size(); k++) {
+		const ns_death_time_annotation& a(loc.annotations[k]);
+		if (a.annotation_source == ns_death_time_annotation::ns_lifespan_machine) {
+			if (a.type == ns_movement_cessation && !a.time.period_end_was_not_observed)
+				l.machine_death_time = a.time.period_end;
+			continue;
+		}
+		l.hand_annotated = true;
+		if (a.excluded == ns_death_time_annotation::ns_by_hand_excluded || a.excluded == ns_death_time_annotation::ns_both_excluded)
+			excluded_by_hand = true;
+		if (a.is_excluded() || a.is_censored() ||
+			(a.flag.specified() && !a.flag.normal_death_event()) ||
+			a.number_of_worms_at_location_marked_by_hand > 1)
+			l.hand_curation_evidence = true;
+	}
+	if (excluded_by_hand)
+		l.hand_curation_evidence = true;
+	l.number_of_worms = p.number_of_worms();
+	l.exclusion = ns_death_time_annotation::exclusion_string(p.excluded);
+	l.flag = p.flag.specified() ? p.flag.label() : "";
+
+	if (excluded_by_hand) {
+		//in the storyboard, excluding an object marks it as not being a worm
+		l.label = "non_worm"; l.reason = "excluded_by_hand";
+	}
+	else if (!l.hand_annotated) {
+		l.label = ns_pending_region_review_label; l.reason = "";
+	}
+	else if (p.is_excluded()) {
+		l.label = "other"; l.reason = "excluded_by_machine";
+	}
+	else if (p.is_censored()) {
+		l.label = "other"; l.reason = "censored";
+	}
+	else if (p.flag.specified() && !p.flag.normal_death_event()) {
+		l.label = "other"; l.reason = "flagged";
+	}
+	else if (l.number_of_worms > 1 || p.disambiguation_type != ns_death_time_annotation::ns_single_worm) {
+		l.label = "other"; l.reason = "multiple_worms";
+	}
+	else {
+		l.label = "worm"; l.reason = "annotated_by_hand";
+	}
+}
+
+void ns_worm_learner::generate_time_path_training_set_from_by_hand_annotation(const ns_browser_command_subject_set& subject) {
+	for (unsigned int experiment_i = 0; experiment_i < subject.size(); experiment_i++) {
+
+		ns_sql& sql(get_sql_connection());
+		load_current_experiment_movement_results(ns_death_time_annotation_set::ns_censoring_and_movement_transitions, subject[experiment_i].subject.experiment_id, sql);
+
+		//move all machine annotations to a single compiler container
+		ns_death_time_annotation_compiler death_time_annotation_compiler;
+		for (unsigned int i = 0; i < movement_results.samples.size(); i++) {
+			for (unsigned int j = 0; j < movement_results.samples[i].regions.size(); j++) {
+				death_time_annotation_compiler.add(movement_results.samples[i].regions[j]->death_time_annotation_set);
+				death_time_annotation_compiler.specifiy_region_metadata(movement_results.samples[i].regions[j]->metadata.region_id,
+					movement_results.samples[i].regions[j]->metadata);
+			}
+		}
+		//add all the by-hand annotations, attaching them to the machine-identified locations
+		ns_hand_annotation_loader by_hand_annotations;
+		by_hand_annotations.load_experiment_annotations(ns_death_time_annotation_set::ns_censoring_and_movement_transitions, subject[experiment_i].subject.experiment_id, sql);
+		death_time_annotation_compiler.add(by_hand_annotations.annotations, ns_death_time_annotation_compiler::ns_do_not_create_regions_or_locations);
+
+		ns_image_server_results_subject results_subject;
+		results_subject.experiment_id = subject[experiment_i].subject.experiment_id;
+
+		unsigned long region_count(0);
+		unsigned long total_counts[4] = { 0,0,0,0 };	//worm, non_worm, unreviewed, other
+		for (ns_death_time_annotation_compiler::ns_region_list::iterator p = death_time_annotation_compiler.regions.begin(); p != death_time_annotation_compiler.regions.end(); ++p) {
+			region_count++;
+			cerr << "\nProcessing " << p->second.metadata.sample_name << "::" << p->second.metadata.region_name << " (" << region_count << "/" << death_time_annotation_compiler.regions.size() << ")\n";
+			try {
+				results_subject.sample_name = p->second.metadata.sample_name;
+				results_subject.sample_id = 0;
+				results_subject.region_name = p->second.metadata.region_name;
+				results_subject.region_id = p->second.metadata.region_id;
+
+				//label each location (stationary path) individually
+				std::vector<ns_time_path_training_label> location_labels(p->second.locations.size());
+				unsigned long min_death_time(0), max_death_time(0);
+				for (unsigned int i = 0; i < p->second.locations.size(); i++) {
+					ns_label_time_path_training_location(p->second.locations[i], location_labels[i]);
+					const unsigned long t(location_labels[i].machine_death_time);
+					if (t == 0)
+						continue;
+					if (min_death_time == 0 || t < min_death_time) min_death_time = t;
+					if (t > max_death_time) max_death_time = t;
+				}
+
+				//Decide whether the region's storyboard was reviewed by hand. We require evidence of hand curation
+				//(exclusions, censoring, flags, multiple worms) on animals dying both in the first half and the second half
+				//of the region's machine death times, which suggests the annotator went through the whole experiment.
+				bool early_evidence(false), late_evidence(false);
+				if (max_death_time != 0) {
+					const unsigned long midpoint(min_death_time + (max_death_time - min_death_time) / 2);
+					for (unsigned int i = 0; i < location_labels.size(); i++) {
+						if (!location_labels[i].hand_curation_evidence || location_labels[i].machine_death_time == 0)
+							continue;
+						if (location_labels[i].machine_death_time <= midpoint) early_evidence = true;
+						else late_evidence = true;
+					}
+				}
+				const bool region_reviewed_by_hand(early_evidence && late_evidence);
+				cerr << "Region " << (region_reviewed_by_hand ? "was" : "was not") << " reviewed by hand (hand curation found "
+					<< (early_evidence ? "early" : "not early") << ", " << (late_evidence ? "late" : "not late") << ")\n";
+
+				//objects nobody annotated are worms if the region was reviewed (the annotator saw and accepted them), otherwise unreviewed
+				for (unsigned int i = 0; i < location_labels.size(); i++) {
+					if (location_labels[i].label != ns_pending_region_review_label)
+						continue;
+					if (region_reviewed_by_hand) {
+						location_labels[i].label = "worm";
+						location_labels[i].reason = "accepted_in_reviewed_region";
+					}
+					else {
+						location_labels[i].label = "unreviewed";
+						location_labels[i].reason = "region_not_reviewed_by_hand";
+					}
+				}
+
+				//map labels onto stationary paths
+				typedef std::map<std::pair<long, long>, ns_time_path_training_label> ns_label_map;
+				ns_label_map labels;
+				for (unsigned int i = 0; i < p->second.locations.size(); i++) {
+					const ns_stationary_path_id& id(p->second.locations[i].properties.stationary_path_id);
+					if (!id.specified())
+						continue;
+					ns_time_path_training_label l(location_labels[i]);
+					ns_label_map::iterator q = labels.find(std::pair<long, long>(id.group_id, id.path_id));
+					if (q == labels.end()) {
+						l.location_count = 1;
+						labels[std::pair<long, long>(id.group_id, id.path_id)] = l;
+					}
+					else {
+						//should not happen; if several locations refer to the same path and disagree, don't trust either
+						q->second.location_count++;
+						if (q->second.label != l.label) {
+							q->second.label = "other";
+							q->second.reason = "conflicting_annotations";
+						}
+					}
+				}
+
+				//find the path_data images written by the earlier movement analysis
+				sql << "SELECT group_id, path_id, image_id FROM path_data WHERE region_id = " << p->second.metadata.region_id << " ORDER BY group_id, path_id";
+				ns_sql_result res;
+				sql.get_rows(res);
+				if (res.empty()) {
+					cerr << "No path_data images found for this region; skipping.\n";
+					continue;
+				}
+
+				const std::string output_dir(image_server.results_storage.time_path_image_worm_detection_training_directory(results_subject, sql));
+				ns_acquire_for_scope<ns_ostream> metadata_out(image_server.results_storage.time_path_image_worm_detection_training_metadata(results_subject, sql));
+				std::ostream& o(metadata_out()());
+				o << "experiment_name,sample_name,region_name,region_info_id,group_id,path_id,path_data_filename,label,label_reason,hand_annotated,number_of_worms,exclusion,flag\n";
+
+				for (unsigned int i = 0; i < res.size(); i++) {
+					const long group_id(atol(res[i][0].c_str())), path_id(atol(res[i][1].c_str()));
+					const ns_64_bit image_id(ns_atoi64(res[i][2].c_str()));
+					if (image_id == 0)
+						continue;
+					ns_image_server_image im;
+					im.load_from_db(image_id, &sql);
+					const ns_file_location_specification source(image_server.image_storage.get_file_specification_for_image(im, &sql));
+					const std::string source_filename(source.absolute_long_term_filename());
+					if (!ns_dir::file_exists(source_filename)) {
+						cerr << "Could not find path_data file " << source_filename << "\n";
+						continue;
+					}
+					const std::string destination_filename(output_dir + DIR_CHAR_STR + im.filename);
+					if (!ns_dir::copy_file(source_filename, destination_filename)) {
+						cerr << "Could not copy " << source_filename << " to " << destination_filename << "\n";
+						continue;
+					}
+
+					ns_time_path_training_label l;
+					ns_label_map::const_iterator q = labels.find(std::pair<long, long>(group_id, path_id));
+					if (q != labels.end())
+						l = q->second;
+					if (l.label == "worm") total_counts[0]++;
+					else if (l.label == "non_worm") total_counts[1]++;
+					else if (l.label == "unreviewed") total_counts[2]++;
+					else total_counts[3]++;
+
+					o << ns_csv_safe(p->second.metadata.experiment_name) << ","
+						<< ns_csv_safe(p->second.metadata.sample_name) << ","
+						<< ns_csv_safe(p->second.metadata.region_name) << ","
+						<< p->second.metadata.region_id << ","
+						<< group_id << ","
+						<< path_id << ","
+						<< ns_csv_safe(im.filename) << ","
+						<< l.label << ","
+						<< l.reason << ","
+						<< (l.hand_annotated ? "1" : "0") << ","
+						<< l.number_of_worms << ","
+						<< ns_csv_safe(l.exclusion) << ","
+						<< ns_csv_safe(l.flag) << "\n";
+				}
+				metadata_out.release();
+			}
+			catch (ns_ex& ex) {
+				cerr << "Could not process region " << p->second.metadata.sample_name << "::" << p->second.metadata.region_name << ": " << ex.text() << "\n";
+			}
+		}
+		cerr << "\nDone. Copied path_data images labeled: " << total_counts[0] << " worm, " << total_counts[1] << " non-worm, " << total_counts[2] << " unreviewed, " << total_counts[3] << " other.\n";
+	}
+}
+
 
 void ns_worm_learner::generate_worm_storyboard(const std::string & filename,const bool use_by_hand_timings,const ns_movement_event & event_to_mark,
 											   unsigned long region_id, unsigned long sample_id, unsigned long experiment_id,ns_sql & sql, const ns_region_metadata & strain_to_use,bool use_absolute_time){

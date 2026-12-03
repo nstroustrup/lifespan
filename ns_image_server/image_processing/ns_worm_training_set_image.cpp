@@ -315,11 +315,25 @@ public:
 
 				unsigned long min_w(0);
 				unsigned long min_d(10000000);
+				//Both coordinates use the same convention: the top-left corner of the detected worm's region in the source image, plus the region size.
+				//	-annotation position/size come from ns_analyzed_image_time_path_element::region_offset_in_source_image() / worm_region_size(),
+				//	 which are copied from the detected worm's region_position_in_source_image / region_size.
+				//	-collage "ox"/"bx" tags store the detected worm's region_position_in_source_image / region_size
+				//	 (see load_from_mutually_exclusive_worm_groups()).
+				//So we compare region centers; for the same object at the same time point they should match exactly.
+				//
+				//KNOWN LIMITATION: properties.position is the machine's position for this worm (storyboard by-hand annotations have their
+				//position/size overwritten with the machine event's; see ns_experiment_storyboard.cpp), but the collage loaded above is from the
+				//frame at the by-hand annotation time (annotations[j].time.period_end). If the by-hand and machine death times differ, the worm may
+				//have drifted between the two frames, and on crowded plates the nearest-center match could pick a neighboring object.
+				//Suggested fixes:
+				//	1) Among the machine annotations at this location (each records the worm's position at its own time), use the position of
+				//	   the one closest in time to annotations[j].time.period_end. Small, local change; reduces but does not eliminate drift.
+				//	2) Load the region's movement analysis time paths and look up the worm's region at exactly the annotated frame. Exact, but
+				//	   requires passing path data into this function and the worm browser command that calls it.
+				const ns_vector_2i annotation_pos(result.locations[i].properties.position + result.locations[i].properties.size / 2);
 				for (int w = 0; w < m.image_info.size(); w++){
-					//event locations are stored as the center of the object
-					//so we search for locations at the center.
-					ns_vector_2i vis_pos(m.image_info[w].original_region_position_in_source_image+ m.image_info[w].original_bitmap_size/2),
-									annotation_pos(result.locations[i].properties.position + result.locations[i].properties.size/2 /*+ result.locations[i].size/2*/);
+					const ns_vector_2i vis_pos(m.image_info[w].original_region_position_in_source_image + m.image_info[w].original_bitmap_size / 2);
 					unsigned long d((vis_pos - annotation_pos).squared());
 				//	cerr << vis_pos << " <-> " << annotation_pos << "\t" << sqrt((double)d) << "\n";
 					if (d < min_d){
@@ -350,15 +364,7 @@ public:
 				image_info[s].hand_annotation_data.identified_as_a_worm_by_human = !result.locations[i].properties.is_excluded() && !result.locations[i].properties.is_censored() && !result.locations[i].properties.flag.event_should_be_excluded() &&
 					!result.locations[i].annotations[j].is_excluded() && !result.locations[i].annotations[j].is_censored() && !result.locations[i].annotations[j].flag.event_should_be_excluded();
 				cerr << (image_info[s].hand_annotation_data.identified_as_a_worm_by_human ? "Worm" : "Not Worm") << " ";
-				std::string fn("c:\\server\\tmp\\");
-				fn += (image_info[s].hand_annotation_data.identified_as_a_worm_by_human ? "worm" : "nonworm");
-				fn+="_";
-				fn += ns_to_string(s) + ".tif";
-				ns_image_standard a, b;
-				ns_image_bitmap c, d;
-				images[s].split(a, b, c, d);
-				ns_save_image(fn, b);
-				image_info[s].hand_annotation_data.identified_as_misdisambiguated_multiple_worms = result.locations[i].properties.disambiguation_type == ns_death_time_annotation::ns_part_of_a_mutliple_worm_disambiguation_cluster || result.locations[i].properties.number_of_worms() > 0;
+				image_info[s].hand_annotation_data.identified_as_misdisambiguated_multiple_worms = result.locations[i].properties.disambiguation_type == ns_death_time_annotation::ns_part_of_a_mutliple_worm_disambiguation_cluster || result.locations[i].properties.number_of_worms() > 1;
 			
 			}
 		}

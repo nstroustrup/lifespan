@@ -134,6 +134,9 @@ class ns_image_server_results_storage{
 	static std::string device_data_folder(){return "device_data";}
 	static std::string animal_event_folder(){return "animal_event_data";}
 	static std::string machine_learning_training_set_folder(){return "machine_learning_training_set_images";}
+	static std::string time_path_image_worm_detection_training_folder(){return "time_path_image_worm_detection_training";}
+	//opens a per-region metadata file named spec.region_filename() + "=" + suffix (+ image type extension) in experiment_name/folder
+	ns_ostream * machine_learning_region_metadata(ns_image_server_results_subject& spec, const std::string & folder, const std::string & suffix, const ns_image_type& image_type, ns_sql& sql);
 	static std::string time_path_image_analysis_quantification(){return "posture_analysis";}
 public:
 	void set_results_directory(const std::string & dir){results_directory = dir;}
@@ -267,6 +270,12 @@ public:
 
 	ns_image_storage_reciever_handle<ns_8_bit> machine_learning_training_set_image(ns_image_server_results_subject & spec,const unsigned long max_line_length, ns_sql & sql);
 	ns_ostream * machine_learning_training_set_metadata(ns_image_server_results_subject& spec, const unsigned long max_line_length, const ns_image_type& image_type, ns_sql& sql);
+
+	//Training data for worm detection built from movement analysis path_data images.
+	//Absolute directory into which path_data images are copied (created if needed)
+	std::string time_path_image_worm_detection_training_directory(ns_image_server_results_subject& spec, ns_sql& sql);
+	//Per-region csv listing the worm / non-worm / other label of each copied path_data image
+	ns_ostream * time_path_image_worm_detection_training_metadata(ns_image_server_results_subject& spec, ns_sql& sql);
 
 
 	ns_image_storage_reciever_handle<ns_8_bit> movement_timeseries_collage(ns_image_server_results_subject & spec,const std::string & graph_type ,const ns_image_type & image_type, const unsigned long max_line_length, ns_sql & sql);

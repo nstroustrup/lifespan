@@ -4155,16 +4155,27 @@ ns_image_storage_reciever_handle<ns_8_bit> ns_image_server_results_storage::mach
 	ns_dir::create_directory_recursive(f.dir());
 	return ns_image_storage_reciever_handle<ns_image_storage_handler::ns_component>(new ns_image_storage_reciever_to_disk<ns_image_storage_handler::ns_component>(max_line_length, f.path(),ns_tiff,false));
 }
-ns_ostream * ns_image_server_results_storage::machine_learning_training_set_metadata(ns_image_server_results_subject& spec, const unsigned long max_line_length, const ns_image_type& image_type, ns_sql& sql) {
+ns_ostream * ns_image_server_results_storage::machine_learning_region_metadata(ns_image_server_results_subject& spec, const std::string & folder, const std::string & suffix, const ns_image_type& image_type, ns_sql& sql) {
 	spec.get_names(sql);
-	string path(machine_learning_training_set_folder());
-	std::string fname = spec.region_filename() + "=training_set";
+	std::string fname = spec.region_filename() + "=" + suffix;
 	ns_add_image_suffix(fname, image_type);
-	ns_image_server_results_file f(results_directory, spec.experiment_name + DIR_CHAR_STR + path, fname);
+	ns_image_server_results_file f(results_directory, spec.experiment_name + DIR_CHAR_STR + folder, fname);
 	ns_dir::create_directory_recursive(f.dir());
 	if (image_type == ns_csv_gz || image_type == ns_wrm_gz || image_type == ns_xml_gz)
 		return new ns_ostream(new ogzstream(f.path().c_str(),ios_base::binary));
 	return new ns_ostream(new ofstream(f.path().c_str()));
+}
+ns_ostream * ns_image_server_results_storage::machine_learning_training_set_metadata(ns_image_server_results_subject& spec, const unsigned long max_line_length, const ns_image_type& image_type, ns_sql& sql) {
+	return machine_learning_region_metadata(spec, machine_learning_training_set_folder(), "training_set", image_type, sql);
+}
+std::string ns_image_server_results_storage::time_path_image_worm_detection_training_directory(ns_image_server_results_subject& spec, ns_sql& sql) {
+	spec.get_names(sql);
+	const std::string dir(results_directory + DIR_CHAR_STR + spec.experiment_name + DIR_CHAR_STR + time_path_image_worm_detection_training_folder());
+	ns_dir::create_directory_recursive(dir);
+	return dir;
+}
+ns_ostream * ns_image_server_results_storage::time_path_image_worm_detection_training_metadata(ns_image_server_results_subject& spec, ns_sql& sql) {
+	return machine_learning_region_metadata(spec, time_path_image_worm_detection_training_folder(), "time_path_training_labels", ns_csv, sql);
 }
 ns_image_server_results_file ns_image_server_results_storage::optimized_posture_analysis_parameter_set(ns_image_server_results_subject & spec, const std::string & type, ns_sql & sql) const {
 	spec.get_names(sql);
